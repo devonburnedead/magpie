@@ -19,7 +19,9 @@ func TestSavedReadAgainOnlyOnChange(t *testing.T) {
 	if _, known := usage.LogVersion(); !known {
 		t.Fatal("the fixture's log can't say it is unchanged")
 	}
-	now := time.Now()
+	y, m, d := time.Now().Date()
+	// Hold at local noon so +15m and +savedRebuild never cross local midnight.
+	now := time.Date(y, m, d, 12, 0, 0, 0, time.Local)
 	reads := func(at time.Time) (int64, routingSaving, map[string]groupSaving) {
 		before := savedPasses.Load()
 		r := routingSavings(at, usage.Month)
@@ -60,6 +62,14 @@ func TestSavedReadAgainOnlyOnChange(t *testing.T) {
 	// savedRebuild after the last read, nothing changed: read again
 	if n, _, _ := reads(now.Add(15*time.Minute + savedRebuild)); n != 2 {
 		t.Fatalf("savedRebuild on: %d reads", n)
+	}
+	// crossing local midnight invalidates the memo even within savedRebuild
+	late := time.Date(y, m, d, 23, 52, 0, 0, time.Local)
+	if n, _, _ := reads(late); n != 2 {
+		t.Fatalf("before midnight: %d reads", n)
+	}
+	if n, r, g := reads(late.Add(9 * time.Minute)); n != 2 || r.Calls != 4 || g["mix"].Calls != 3 {
+		t.Fatalf("across midnight: %d reads, %d calls, mix %+v", n, r.Calls, g["mix"])
 	}
 }
 
